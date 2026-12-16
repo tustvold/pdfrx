@@ -74,13 +74,13 @@ class PdfrxEntryFunctionsWasmImpl extends PdfrxEntryFunctions {
       if (_initialized) return;
       Pdfrx.pdfiumWasmModulesUrl ??= _pdfiumWasmModulesUrlFromMetaTag();
       pdfiumWasmWorkerUrl = _getWorkerUrl();
-      final moduleUrl = _resolveUrl(Pdfrx.pdfiumWasmModulesUrl ?? defaultWasmModulePath);
+      final clientJsUrl = _moduleFileUrl('pdfium_client.js');
       final script = web.document.createElement('script') as web.HTMLScriptElement
         ..type = 'text/javascript'
         ..charset = 'utf-8'
         ..async = true
         ..type = 'module'
-        ..src = _resolveUrl('pdfium_client.js', baseUrl: moduleUrl);
+        ..src = clientJsUrl;
       web.document.querySelector('head')!.appendChild(script);
       final completer = Completer();
       final sub1 = script.onLoad.listen((_) => completer.complete());
@@ -88,7 +88,7 @@ class PdfrxEntryFunctionsWasmImpl extends PdfrxEntryFunctions {
       try {
         await completer.future;
       } catch (e) {
-        throw StateError('Failed to load pdfium_client.js from $moduleUrl: $e');
+        throw StateError('Failed to load pdfium_client.js from $clientJsUrl: $e');
       } finally {
         await sub1.cancel();
         await sub2.cancel();
@@ -129,15 +129,27 @@ class PdfrxEntryFunctionsWasmImpl extends PdfrxEntryFunctions {
 
   /// Workaround for Cross-Origin-Embedder-Policy restriction on WASM enabled environments
   String _getWorkerUrl() {
-    final moduleUrl = _resolveUrl(Pdfrx.pdfiumWasmModulesUrl ?? defaultWasmModulePath);
-    final workerJsUrl = _resolveUrl('pdfium_worker.js', baseUrl: moduleUrl);
-    final pdfiumWasmUrl = _resolveUrl('pdfium.wasm', baseUrl: moduleUrl);
+    final workerJsUrl = _moduleFileUrl('pdfium_worker.js');
+    final pdfiumWasmUrl = _moduleFileUrl('pdfium.wasm');
     final content = 'const pdfiumWasmUrl="$pdfiumWasmUrl";importScripts("$workerJsUrl");';
     final blob = web.Blob(
       [content].jsify() as JSArray<web.BlobPart>,
       web.BlobPropertyBag(type: 'application/javascript'),
     );
     return web.URL.createObjectURL(blob);
+  }
+
+  /// Resolves the URL of one of the PDFium WASM module files ([fileName]).
+  ///
+  /// If [Pdfrx.pdfiumWasmModulesUrl] is set, the file is resolved against it. Otherwise the file is
+  /// the bundled pdfrx asset, resolved through Flutter's asset manager so that content-hashed file
+  /// names (`flutter build web --web-content-hash`) are used when present.
+  static String _moduleFileUrl(String fileName) {
+    final modulesUrl = Pdfrx.pdfiumWasmModulesUrl;
+    if (modulesUrl != null) {
+      return _resolveUrl(fileName, baseUrl: _resolveUrl(modulesUrl));
+    }
+    return _resolveUrl(ui_web.assetManager.getAssetUrl('packages/pdfrx/assets/$fileName'));
   }
 
   /// Resolves the given [relativeUrl] against a base URL to produce an absolute URL.
